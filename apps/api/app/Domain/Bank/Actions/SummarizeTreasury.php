@@ -50,7 +50,7 @@ class SummarizeTreasury
 
         $accountBalances = $this->resolveAccountBalances->handle($user, $user->bankStatements()->get());
         $balance = ResolveAccountBalances::total($accountBalances, $currency);
-        [$anchor, $coveredThrough] = $this->coverage($accountBalances, $settings->today());
+        [$anchors, $coveredThrough] = $this->coverage($accountBalances, $settings->today());
 
         $transfers = $user->personalTransfers()
             ->orderByDesc('transferred_on')
@@ -58,11 +58,11 @@ class SummarizeTreasury
             ->get();
 
         $pendingCents = (int) $transfers
-            ->filter(fn (PersonalTransfer $transfer): bool => $this->isPending($transfer->transferred_on, $coveredThrough, $anchor))
+            ->filter(fn (PersonalTransfer $transfer): bool => $this->isPending($transfer->transferred_on, $coveredThrough, $anchors))
             ->sum(static fn (PersonalTransfer $transfer): int => (int) $transfer->amount_cents->getAmount());
 
         $provisions = $this->computeBankProvisions->handle($user);
-        $pendingDeclarationsCents = $this->pendingDeclarationsCents($provisions, $coveredThrough, $anchor);
+        $pendingDeclarationsCents = $this->pendingDeclarationsCents($provisions, $coveredThrough, $anchors);
 
         // What is left once the transfers and payments the balance cannot know
         // about are taken off it — the figure the provisions then come out of.
@@ -82,21 +82,24 @@ class SummarizeTreasury
             transfers: array_values($transfers
                 ->map(fn (PersonalTransfer $transfer): PersonalTransferData => PersonalTransferData::fromModel(
                     $transfer,
-                    reflectedInBalance: ! $this->isPending($transfer->transferred_on, $coveredThrough, $anchor),
+                    reflectedInBalance: ! $this->isPending($transfer->transferred_on, $coveredThrough, $anchors),
                 ))
                 ->all()),
         );
     }
 
     /**
-     * How far the total balance is complete, and the anchor window its
-     * pending checks read. A transfer could leave from any open account, so
-     * the total covers a day only once every one of them does — the earliest
-     * coverage wins, and a typed balance's blind day on any account stays
-     * blind. Closed accounts move no more money and stop holding it back.
+     * How far the total balance is complete, and the anchors its pending
+     * checks read. A transfer could leave from any open account, so the total
+     * covers a day only once every one of them does — the earliest coverage
+     * wins, and a typed balance's blind day on any account stays blind.
+     * Closed accounts move no more money and stop holding it back.
+     *
+     * The anchors stay apart: merged into one window, a balance typed long
+     * ago and an account opened since would leave every day between them blind.
      *
      * @param  list<AccountBalance>  $accountBalances
-     * @return array{0: ?BalanceAnchor, 1: ?CarbonImmutable}
+     * @return array{0: list<BalanceAnchor>, 1: ?CarbonImmutable}
      */
     private function coverage(array $accountBalances, CarbonImmutable $today): array
     {
@@ -104,7 +107,7 @@ class SummarizeTreasury
         $open = array_values(array_filter($anchored, static fn (array $accountBalance): bool => ! $accountBalance['account']->isArchived()));
         $counted = $open === [] ? $anchored : $open;
 
-        $anchor = null;
+        $anchors = [];
         $coveredThrough = null;
 
         foreach ($counted as ['account' => $account, 'anchor' => $accountAnchor]) {
@@ -120,26 +123,22 @@ class SummarizeTreasury
                 ? $coveredThrough->min($accountCoveredThrough)
                 : $coveredThrough ?? $accountCoveredThrough;
 
-            $anchor = $anchor === null ? $accountAnchor : [
-                ...$anchor,
-                'asOf' => $anchor['asOf']->max($accountAnchor['asOf']),
-                'coversThrough' => $anchor['coversThrough']->min($accountAnchor['coversThrough']),
-            ];
+            $anchors[] = $accountAnchor;
         }
 
-        return [$anchor, $coveredThrough];
+        return [$anchors, $coveredThrough];
     }
 
     /**
-     * @param  ?BalanceAnchor  $anchor
+     * @param  list<BalanceAnchor>  $anchors
      */
-    private function pendingDeclarationsCents(BankProvisionsData $provisions, ?CarbonImmutable $coveredThrough, ?array $anchor): int
+    private function pendingDeclarationsCents(BankProvisionsData $provisions, ?CarbonImmutable $coveredThrough, array $anchors): int
     {
         $cents = 0;
 
         foreach ([$provisions->vat, $provisions->urssaf, $provisions->cfe, $provisions->incomeTax] as $provision) {
             foreach ($provision->paidPeriods ?? [] as $paidPeriod) {
-                if ($this->isPending($paidPeriod->paidOn, $coveredThrough, $anchor)) {
+                if ($this->isPending($paidPeriod->paidOn, $coveredThrough, $anchors)) {
                     $cents += $paidPeriod->amount->amount;
                 }
             }
@@ -159,16 +158,16 @@ class SummarizeTreasury
      * that day falls in neither, so no imported movement can ever make the
      * balance show it: it stays deducted until a newer balance is typed.
      *
-     * @param  ?BalanceAnchor  $anchor
+     * @param  list<BalanceAnchor>  $anchors
      */
-    private function isPending(CarbonImmutable $datedOn, ?CarbonImmutable $coveredThrough, ?array $anchor): bool
+    private function isPending(CarbonImmutable $datedOn, ?CarbonImmutable $coveredThrough, array $anchors): bool
     {
-        if (! $coveredThrough instanceof CarbonImmutable || $anchor === null) {
+        if (! $coveredThrough instanceof CarbonImmutable) {
             return true;
         }
 
-        $isOnAnchorBlindDay = $datedOn->greaterThan($anchor['coversThrough'])
-            && ! $datedOn->greaterThan($anchor['asOf']);
+        $isOnAnchorBlindDay = array_any($anchors, static fn (array $anchor): bool => $datedOn->greaterThan($anchor['coversThrough'])
+            && ! $datedOn->greaterThan($anchor['asOf']));
 
         return $isOnAnchorBlindDay || $datedOn->greaterThan($coveredThrough);
     }
