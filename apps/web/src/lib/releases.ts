@@ -13,6 +13,16 @@ export type Release = {
 export const RELEASES: Release[] = [
   // release-notes:insert
   {
+    version: "0.36.1",
+    date: "2027-01-02",
+    items: [
+      {
+        kind: "fixed",
+        text: "With several bank accounts, the safe-to-transfer amount and the declarations no longer deduct transfers and payments your balance already shows.", // i18n-ignore
+      },
+    ],
+  },
+  {
     version: "0.36.0",
     date: "2026-11-13",
     items: [
