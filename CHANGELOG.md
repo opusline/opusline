@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.1](https://github.com/opusline/opusline/compare/v0.36.0...v0.36.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **api:** stop double-deducting booked transfers ([#741](https://github.com/opusline/opusline/issues/741)) ([d379c83](https://github.com/opusline/opusline/commit/d379c83399412c50811e40e20d02d3878fab87b1))
+
 ## [0.36.0](https://github.com/opusline/opusline/compare/v0.35.1...v0.36.0) (2026-11-13)
 
 
