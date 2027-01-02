@@ -156,6 +156,7 @@ test('the demo account flags exactly one late invoice', function (): void {
 });
 
 test('seeds time on a non-billable mission so the week grid shows one', function (): void {
+    freezeTodayAtUtcNoon();
     $this->seed();
 
     $user = User::query()->where('email', 'test@example.com')->firstOrFail();
