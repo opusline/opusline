@@ -1,0 +1,4 @@
+{
+  "kind": "fix",
+  "text": "With several bank accounts, the safe-to-transfer amount and the declarations no longer deduct transfers and payments your balance already shows."
+}
