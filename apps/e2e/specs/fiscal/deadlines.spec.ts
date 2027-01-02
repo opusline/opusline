@@ -15,8 +15,8 @@ test("the timeline filters down to one kind of deadline", async ({
   await byTestId(page, "deadline-filter", { filter: "other" }).click();
 
   await expect(
-    byTestId(page, "deadline-item", { "fiscal-kind": FISCAL_KIND_CFE }),
-  ).toHaveCount(1);
+    byTestId(page, "deadline-item", { "fiscal-kind": FISCAL_KIND_CFE }).first(),
+  ).toBeVisible();
   await expect(
     byTestId(page, "deadline-item", { category: "urssaf" }),
   ).toHaveCount(0);
@@ -28,9 +28,10 @@ test("a deadline marked as done can be reopened", async ({
 }) => {
   await page.goto("/deadlines");
 
+  // Early in the year the timeline still shows last December's CFE too.
   const cfe = byTestId(page, "deadline-item", {
     "fiscal-kind": FISCAL_KIND_CFE,
-  });
+  }).last();
   await cfe.getByTestId("deadline-toggle").click();
   await expect(cfe).toHaveAttribute("data-done", "true");
   await expect(cfe.getByTestId("deadline-toggle")).toBeEnabled();
