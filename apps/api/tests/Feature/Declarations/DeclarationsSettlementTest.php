@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Domain\Bank\Factories\BankMovementFactory;
 use App\Domain\Deadlines\Enums\FiscalDeadlineKind;
 use App\Domain\Deadlines\Models\FiscalDeadlineCompletion;
 use App\Domain\Expenses\Factories\ExpenseFactory;
@@ -79,6 +80,22 @@ test('a return paid after the balance was read is held out of what the balance c
         ->assertOk()
         ->assertJsonPath('urssaf.settlement.provisioned.amount', 8_420)
         ->assertJsonPath('urssaf.settlement.gap.amount', -33_160);
+});
+
+test('a second bank account opened later still counts towards what the balance covers', function (): void {
+    $user = settledAccount();
+    $first = typedBankBalanceFor($user, 50_000, '2026-07-01');
+    bankMovementFor($user, bankStatementOn($first), fn (BankMovementFactory $factory): BankMovementFactory => $factory->debit(40_000)->on('2026-07-20'));
+    bankMovementFor($user, bankStatementOn(bankAccountFor($user)), fn (BankMovementFactory $factory): BankMovementFactory => $factory->credit(40_000)->on('2026-08-12'));
+    personalTransferFor($user, fn ($factory) => $factory->of(40_000)->on('2026-07-20'));
+
+    // 10 000 left on the first account and 40 000 on the second: together they
+    // hold July's 41 580, the transfer of 20 July being off the first already.
+    $this->actingAs($user)
+        ->getJson('/api/declarations')
+        ->assertOk()
+        ->assertJsonPath('urssaf.settlement.provisioned.amount', 41_580)
+        ->assertJsonPath('urssaf.settlement.gap.amount', 0);
 });
 
 test('an older unpaid period is matched too, and served before the newer one', function (): void {

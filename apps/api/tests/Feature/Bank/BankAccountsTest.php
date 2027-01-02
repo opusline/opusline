@@ -286,6 +286,42 @@ test('with every account archived, the treasury still covers through the earlies
         ->assertJsonPath('coveredThrough', '2026-08-05');
 });
 
+test('an account whose movements start later does not turn the booked transfers of another pending again', function (): void {
+    $user = User::factory()->create();
+    $shine = bankAccountFor($user, fn ($factory) => $factory->withBalance(500_000, '2026-07-01'));
+    $swan = bankAccountFor($user);
+    bankMovementFor($user, bankStatementOn($shine), fn (BankMovementFactory $factory): BankMovementFactory => $factory->debit(200_000)->on('2026-07-20'));
+    bankMovementFor($user, bankStatementOn($swan), fn (BankMovementFactory $factory): BankMovementFactory => $factory->credit(1_000_000)->on('2026-08-12'));
+    personalTransferFor($user, fn ($factory) => $factory->of(200_000)->on('2026-07-20'));
+
+    $this->actingAs($user)
+        ->getJson('/api/treasury')
+        ->assertOk()
+        ->assertJsonPath('balance.amount.amount', 1_300_000)
+        ->assertJsonPath('pendingTransfers.amount', 0)
+        ->assertJsonPath('transfers.0.reflectedInBalance', true);
+});
+
+test('only the days balances were typed on stay pending, not the days between them', function (string $transferredOn, int $pendingCents): void {
+    $user = User::factory()->create();
+
+    foreach (['2026-08-03', '2026-08-07'] as $typedOn) {
+        $account = bankAccountFor($user, fn ($factory) => $factory->withBalance(500_000, $typedOn));
+        bankMovementFor($user, bankStatementOn($account), fn (BankMovementFactory $factory): BankMovementFactory => $factory->debit(1_000)->on('2026-08-12'));
+    }
+
+    personalTransferFor($user, fn ($factory) => $factory->of(200_000)->on($transferredOn));
+
+    $this->actingAs($user)
+        ->getJson('/api/treasury')
+        ->assertOk()
+        ->assertJsonPath('pendingTransfers.amount', $pendingCents);
+})->with([
+    'the first typed day' => ['2026-08-03', 200_000],
+    'a day between the two' => ['2026-08-05', 0],
+    'the second typed day' => ['2026-08-07', 200_000],
+]);
+
 test('opens a bank account fed by files only', function (): void {
     $user = User::factory()->create();
 
