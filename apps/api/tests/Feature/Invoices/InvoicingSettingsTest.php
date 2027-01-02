@@ -202,6 +202,7 @@ test('needs a signed-in account', function (): void {
 });
 
 test('saves the quotes\' number format and keeps it when omitted', function (): void {
+    freezeTodayAtUtcNoon();
     $user = vatLiableUser();
     $payload = collect($this->actingAs($user)->getJson('/api/invoicing/settings')->json())->except('quoteNumberFormat')->all();
 
@@ -221,6 +222,7 @@ test('saves the quotes\' number format and keeps it when omitted', function (): 
 });
 
 test('saves the credit notes\' number format and numbers the next one with it', function (): void {
+    freezeTodayAtUtcNoon();
     $user = vatLiableUser();
     $payload = collect($this->actingAs($user)->getJson('/api/invoicing/settings')->json())->except('creditNoteNumberFormat')->all();
 
